@@ -1,0 +1,881 @@
+<!DOCTYPE html>
+<html lang="he" dir="rtl">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>SafeBite - סורק אלרגנים להורים וילדים</title>
+    <!-- טעינת Tailwind CSS לעיצוב מודרני ורספונסיבי -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- טעינת ספריית אייקונים Lucide -->
+    <script src="https://unpkg.com/lucide@latest"></script>
+    <!-- טעינת ספריית Tone.js להפקת צלילי משוב (אישור/אזהרה) ללא תלות בקבצים חיצוניים -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/tone/14.8.49/Tone.js"></script>
+    <!-- גופן Rubik התומך בעברית בצורה נקייה וידידותית -->
+    <link href="https://fonts.googleapis.com/css2?family=Rubik:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+    <style>
+        body {
+            font-family: 'Rubik', sans-serif;
+            background-color: #f1f5f9;
+            user-select: none;
+            -webkit-tap-highlight-color: transparent;
+        }
+        /* אנימציית קרן לייזר לסורק */
+        @keyframes scanLine {
+            0% { top: 10%; opacity: 0.4; }
+            50% { top: 85%; opacity: 1; }
+            100% { top: 10%; opacity: 0.4; }
+        }
+        .scanner-laser {
+            animation: scanLine 2.2s infinite ease-in-out;
+        }
+        /* הסתרת פסי גלילה מיותרים במובייל */
+        .no-scrollbar::-webkit-scrollbar {
+            display: none;
+        }
+        .no-scrollbar {
+            -ms-overflow-style: none;
+            scrollbar-width: none;
+        }
+        /* אנימציית פופ לתוצאות */
+        @keyframes popIn {
+            0% { transform: scale(0.9); opacity: 0; }
+            100% { transform: scale(1); opacity: 1; }
+        }
+        .pop-in {
+            animation: popIn 0.3s cubic-bezier(0.175, 0.885, 0.32, 1.275) forwards;
+        }
+    </style>
+</head>
+<body class="min-h-screen flex items-center justify-center p-0 sm:p-4 bg-slate-200">
+
+    <!-- שלדת המכשיר / האפליקציה -->
+    <div id="app-shell" class="w-full max-w-md bg-white sm:rounded-[2.5rem] sm:shadow-2xl sm:border-[6px] sm:border-slate-800 min-h-screen sm:min-h-[820px] sm:max-h-[850px] flex flex-col overflow-hidden relative transition-colors duration-300">
+        
+        <!-- סרגל עליון (Header) -->
+        <header id="app-header" class="px-4 pt-4 pb-3 bg-white border-b border-slate-100 flex items-center justify-between z-20 transition-colors duration-300 gap-2">
+            <div class="flex items-center gap-2 shrink-0">
+                <div id="brand-icon" class="w-9 h-9 rounded-2xl bg-emerald-500 text-white flex items-center justify-center shadow-md shadow-emerald-200">
+                    <i data-lucide="shield-check" class="w-5 h-5"></i>
+                </div>
+                <div>
+                    <h1 class="font-extrabold text-base text-slate-800 leading-tight">ביס בטוח</h1>
+                    <p id="active-profile-label" class="text-[11px] font-medium text-slate-500 truncate max-w-[125px]">פרופיל: נועם (בן 8)</p>
+                </div>
+            </div>
+
+            <!-- בורר מצבים משולש: הורה | ילד | ניהול -->
+            <div class="flex items-center bg-slate-100 p-1 rounded-full border border-slate-200/80 text-[11px] font-bold">
+                <button onclick="setMode('parent')" id="btn-mode-parent" class="px-2.5 py-1 rounded-full transition-all">הורה</button>
+                <button onclick="setMode('kid')" id="btn-mode-kid" class="px-2.5 py-1 rounded-full transition-all">ילד</button>
+                <button onclick="setMode('admin')" id="btn-mode-admin" class="px-2.5 py-1 rounded-full transition-all flex items-center gap-1">
+                    <i data-lucide="shield" class="w-3 h-3"></i>ניהול
+                </button>
+            </div>
+        </header>
+
+        <!-- אזור התוכן המרכזי (משתנה לפי הטאב והמצב) -->
+        <main id="main-content" class="flex-1 overflow-y-auto no-scrollbar p-5 pb-24 relative">
+            <!-- התוכן מוזרק דינמית דרך JavaScript -->
+        </main>
+
+        <!-- התראות Toast / הודעות מערכת במקום alert() -->
+        <div id="toast-container" class="fixed sm:absolute top-20 left-1/2 -translate-x-1/2 z-50 w-[90%] max-w-sm pointer-events-none flex flex-col gap-2"></div>
+
+        <!-- מודל (Modal) להצגת תוצאת סריקה ("מסך רמזור") -->
+        <div id="result-modal" class="hidden fixed sm:absolute inset-0 z-40 bg-slate-900/60 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4">
+            <div id="result-card" class="w-full bg-white rounded-t-3xl sm:rounded-3xl p-6 shadow-2xl pop-in max-h-[90%] overflow-y-auto">
+                <!-- תוכן התוצאה מוזרק דינמית -->
+            </div>
+        </div>
+
+        <!-- סרגל ניווט תחתון (Navigation Bar) -->
+        <nav id="bottom-nav" class="absolute bottom-0 inset-x-0 bg-white/95 backdrop-blur-md border-t border-slate-100 px-4 py-2.5 flex justify-around items-center z-20">
+            <!-- כפתורי הניווט מוזרקים דינמית בהתאם למצב (הורה/ילד) -->
+        </nav>
+
+    </div>
+
+    <script>
+        // ==========================================
+        // 1. ניהול מצב האפליקציה ומסד נתונים מדומה
+        // ==========================================
+
+        const ALLERGENS_DICT = [
+            { id: 'peanuts', name: 'בוטנים', icon: '🥜', synonyms: ['בוטנים', 'חמאת בוטנים', 'אגוזי אדמה', 'peanuts'] },
+            { id: 'milk', name: 'חלב', icon: '🥛', synonyms: ['חלב', 'חלבי', 'לקטוז', 'קזאין', 'מי גבינה', 'שמנת', 'חמאה', 'milk'] },
+            { id: 'nuts', name: 'אגוזים', icon: '🌰', synonyms: ['אגוזי לוז', 'שקדים', 'קשיו', 'אגוזי מלך', 'פיסטוק', 'nuts'] },
+            { id: 'gluten', name: 'גלוטן', icon: '🌾', synonyms: ['גלוטן', 'קמח חיטה', 'שעורה', 'שיפון', 'שיבולת שועל', 'gluten'] },
+            { id: 'eggs', name: 'ביצים', icon: '🥚', synonyms: ['ביצים', 'ביצה', 'אלבומין', 'חלבון ביצה', 'eggs'] },
+            { id: 'sesame', name: 'שומשום', icon: '🥯', synonyms: ['שומשום', 'טחינה', 'חלבה', 'sesame'] },
+            { id: 'soy', name: 'סויה', icon: '🫘', synonyms: ['סויה', 'לציטין סויה', 'טופו', 'soy'] }
+        ];
+
+        // מאגר מוצרים ישראלי לדוגמה
+        const MOCK_PRODUCTS = [
+            {
+                barcode: '7290000111222',
+                name: 'חטיף בוטנים קלאסי (במבה)',
+                brand: 'אסם',
+                emoji: '🌽',
+                ingredients: 'תירס (50%), בוטנים (49%), שמן דקלים, מלח, ויטמינים.',
+                contains: ['peanuts'],
+                mayContain: [],
+                lastUpdated: '15.11.2026',
+                alternatives: ['חטיף תירס אפוי ללא בוטנים', 'פריכיות תירס מתוקות']
+            },
+            {
+                barcode: '7290000333444',
+                name: 'בייגלה שטוחים עם מלח',
+                brand: 'בייגל בייגל',
+                emoji: '🥨',
+                ingredients: 'קמח חיטה (מכיל גלוטן), שמן צמחי, מלח, סוכר, שמרים.',
+                contains: ['gluten'],
+                mayContain: ['sesame', 'soy'],
+                lastUpdated: '20.11.2026',
+                alternatives: ['בייגלה ללא גלוטן (אסם)', 'קרקר אורז פריך']
+            },
+            {
+                barcode: '7290000555666',
+                name: 'חטיף תפוחי אדמה טבעי (תפוצ׳יפס)',
+                brand: 'עלית',
+                emoji: '🥔',
+                ingredients: 'תפוחי אדמה (63%), שמן חמניות (36%), מלח.',
+                contains: [],
+                mayContain: [],
+                lastUpdated: '28.11.2026',
+                alternatives: []
+            },
+            {
+                barcode: '7290000777888',
+                name: 'עוגיות שוקולד צ׳יפס פריכות',
+                brand: 'מאפיית הבית',
+                emoji: '🍪',
+                ingredients: 'קמח חיטה, שוקולד מריר (סוכר, עיסת קקאו, לציטין סויה), סוכר, שמן קנולה.',
+                contains: ['gluten', 'soy'],
+                mayContain: ['milk', 'nuts', 'eggs'],
+                lastUpdated: '02.11.2026',
+                alternatives: ['עוגיות שיבולת שועל ללא תוספת אלרגנים']
+            },
+            {
+                barcode: '7290000999000',
+                name: 'מעדן סויה בטעם וניל',
+                brand: 'אלפרו',
+                emoji: '🍮',
+                ingredients: 'בסיס סויה (מים, פולי סויה מקולפים 8%), סוכר, עמילן, תמצית וניל.',
+                contains: ['soy'],
+                mayContain: ['nuts'],
+                lastUpdated: '25.11.2026',
+                alternatives: ['מעדן אורז וניל']
+            }
+        ];
+
+        // מצב מערכת נוכחי (State)
+        let appState = {
+            mode: 'parent', // 'parent' | 'kid' | 'admin'
+            activeTab: 'scanner', // 'scanner' | 'profile' | 'fridge' | 'history' | 'admin_products' | 'admin_reports' | 'admin_stats'
+            childName: 'נועם',
+            childAge: 8,
+            selectedAllergens: ['peanuts', 'milk'], // ברירת מחדל: אלרגיה לבוטנים וחלב
+            alertOnMayContain: true, // התראה גם על "עלול להכיל"
+            kidPoints: 120,
+            safeFridge: [MOCK_PRODUCTS[2]], // מוצרים ירוקים שהילד סרק ואסף
+            scanHistory: [
+                { product: MOCK_PRODUCTS[2], status: 'safe', time: 'היום, 16:20', by: 'נועם' },
+                { product: MOCK_PRODUCTS[0], status: 'danger', time: 'אתמול, 14:10', by: 'נועם' }
+            ],
+            parentNotifications: [
+                { id: 1, text: 'נועם סרק "חטיף בוטנים קלאסי" וקיבל התראת סכנה!', time: 'אתמול', read: false }
+            ],
+            // דיווחי קהילה הממתינים לאימות מנהל
+            pendingReports: [
+                {
+                    id: 101,
+                    barcode: '7290011223344',
+                    name: 'חטיף תירס בטעם גריל',
+                    brand: 'אסם',
+                    emoji: '🌮',
+                    reportedBy: 'דנה כהן (אמא)',
+                    ingredients: 'תירס, שמן חמניות, מלח, תבלינים, תמצית שמרים. עלול להכיל: גלוטן, סויה.',
+                    contains: [],
+                    mayContain: ['gluten', 'soy'],
+                    submittedAt: 'לפני 20 דקות'
+                },
+                {
+                    id: 102,
+                    barcode: '7290055667788',
+                    name: 'וופל מצופה שוקולד חלב',
+                    brand: 'עלית',
+                    emoji: '🍫',
+                    reportedBy: 'יוסי לוי (אבא)',
+                    ingredients: 'סוכר, קמח חיטה, אבקת חלב נוכרי, עיסת קקאו, לציטין סויה.',
+                    contains: ['gluten', 'milk', 'soy'],
+                    mayContain: ['nuts', 'peanuts'],
+                    submittedAt: 'לפני שעתיים'
+                }
+            ]
+        };
+
+        // ==========================================
+        // 2. מנוע סאונד (Tone.js) לחיווי חושי
+        // ==========================================
+        // 5. החלפת מצבים (הורה <-> ילד <-> ניהול) וניווט
+        // ==========================================
+        function setMode(newMode) {
+            if (appState.mode === newMode) return;
+            appState.mode = newMode;
+            
+            if (newMode === 'admin') {
+                appState.activeTab = 'admin_products';
+                showToast('נכנסת למצב ניהול מערכת (Admin) ⚙️', 'info');
+            } else {
+                appState.activeTab = 'scanner';
+                showToast(
+                    newMode === 'kid' ? `עברת למצב ילד עבור ${appState.childName} 🎈` : 'חזרת למצב ניהול הורה 🛡️',
+                    'info'
+                );
+            }
+            renderApp();
+        }
+
+        function switchTab(tabName) {
+            appState.activeTab = tabName;
+            renderApp();
+        }
+
+        // פונקציות ניהול מערכת (Admin Actions)
+        function addNewProductFromAdmin(event) {
+            event.preventDefault();
+            const name = document.getElementById('admin-prod-name').value.trim();
+            const brand = document.getElementById('admin-prod-brand').value.trim();
+            const barcode = document.getElementById('admin-prod-barcode').value.trim() || ('729000' + Math.floor(1000000 + Math.random() * 9000000));
+            const emoji = document.getElementById('admin-prod-emoji').value || '📦';
+            const ingredients = document.getElementById('admin-prod-ingredients').value.trim() || 'רכיבים הוזנו ע״י מנהל מערכת.';
+            
+            const contains = Array.from(document.querySelectorAll('input[name="admin-contains"]:checked')).map(cb => cb.value);
+            const mayContain = Array.from(document.querySelectorAll('input[name="admin-may"]:checked')).map(cb => cb.value);
+
+            if (!name || !brand) {
+                showToast('נא למלא שם מוצר ויצרן', 'warning');
+                return;
+            }
+
+            const newProd = {
+                barcode,
+                name,
+                brand,
+                emoji,
+                ingredients,
+                contains,
+                mayContain,
+                lastUpdated: '30.11.2026 (מאומת)',
+                alternatives: []
+            };
+
+            MOCK_PRODUCTS.unshift(newProd);
+            showToast(`המוצר "${name}" נוסף למאגר וזמין כעת בסורק! ✅`, 'success');
+            renderApp();
+        }
+
+        function deleteProductFromAdmin(barcode) {
+            const idx = MOCK_PRODUCTS.findIndex(p => p.barcode === barcode);
+            if (idx > -1) {
+                const removed = MOCK_PRODUCTS.splice(idx, 1)[0];
+                showToast(`המוצר "${removed.name}" הוסר מהמאגר`, 'info');
+                renderApp();
+            }
+        }
+
+        function approveCommunityReport(reportId) {
+            const idx = appState.pendingReports.findIndex(r => r.id === reportId);
+            if (idx === -1) return;
+            const report = appState.pendingReports.splice(idx, 1)[0];
+
+            MOCK_PRODUCTS.unshift({
+                barcode: report.barcode,
+                name: report.name,
+                brand: report.brand,
+                emoji: report.emoji,
+                ingredients: report.ingredients,
+                contains: report.contains,
+                mayContain: report.mayContain,
+                lastUpdated: '30.11.2026 (אושר מקהילה)',
+                alternatives: []
+            });
+
+            showToast(`הדיווח "${report.name}" אושר ונוסף למאגר הראשי! 🎉`, 'success');
+            renderApp();
+        }
+
+        function rejectCommunityReport(reportId) {
+            const idx = appState.pendingReports.findIndex(r => r.id === reportId);
+            if (idx > -1) {
+                appState.pendingReports.splice(idx, 1);
+                showToast('הדיווח נדחה והוסר מהתור', 'warning');
+                renderApp();
+            }
+        }
+
+        function toggleAllergen(allergenId) {
+            const idx = appState.selectedAllergens.indexOf(allergenId);
+            if (idx > -1) {
+                appState.selectedAllergens.splice(idx, 1);
+            } else {
+                appState.selectedAllergens.push(allergenId);
+            }
+            renderApp();
+        }
+
+        function toggleMayContain() {
+            appState.alertOnMayContain = !appState.alertOnMayContain;
+            renderApp();
+        }
+
+        // ==========================================
+        // 6. רינדור ממשק המשתמש (UI Rendering)
+        // ==========================================
+        function renderApp() {
+            const mode = appState.mode;
+            const isKid = mode === 'kid';
+            const isAdmin = mode === 'admin';
+            const header = document.getElementById('app-header');
+            const profileLabel = document.getElementById('active-profile-label');
+            const brandIcon = document.getElementById('brand-icon');
+
+            // עדכון עיצוב כפתורי בורר המצבים
+            const btnParent = document.getElementById('btn-mode-parent');
+            const btnKid = document.getElementById('btn-mode-kid');
+            const btnAdmin = document.getElementById('btn-mode-admin');
+
+            btnParent.className = `px-2.5 py-1 rounded-full transition-all ${mode === 'parent' ? 'bg-emerald-600 text-white shadow-sm' : 'text-slate-600 hover:text-slate-900'}`;
+            btnKid.className = `px-2.5 py-1 rounded-full transition-all ${mode === 'kid' ? 'bg-sky-500 text-white shadow-sm' : 'text-slate-600 hover:text-slate-900'}`;
+            btnAdmin.className = `px-2.5 py-1 rounded-full transition-all flex items-center gap-1 ${mode === 'admin' ? 'bg-slate-800 text-amber-400 shadow-sm' : 'text-slate-600 hover:text-slate-900'}`;
+
+            // התאמת צבעי מסגרת עליונה לפי מצב
+            if (isAdmin) {
+                header.className = 'px-4 pt-4 pb-3 bg-slate-900 border-b border-slate-800 flex items-center justify-between z-20 transition-colors gap-2';
+                header.querySelector('h1').className = 'font-extrabold text-base text-white leading-tight';
+                brandIcon.className = 'w-9 h-9 rounded-2xl bg-amber-500 text-slate-950 flex items-center justify-center shadow-md';
+                profileLabel.className = 'text-[11px] font-medium text-amber-400';
+                profileLabel.textContent = 'ממשק ניהול מערכת';
+            } else if (isKid) {
+                header.className = 'px-4 pt-4 pb-3 bg-sky-50 border-b border-sky-100 flex items-center justify-between z-20 transition-colors gap-2';
+                header.querySelector('h1').className = 'font-extrabold text-base text-slate-800 leading-tight';
+                brandIcon.className = 'w-9 h-9 rounded-2xl bg-sky-500 text-white flex items-center justify-center shadow-md shadow-sky-200';
+                profileLabel.className = 'text-[11px] font-medium text-sky-700';
+                profileLabel.innerHTML = `שלום <strong>${appState.childName}</strong>! ⭐ ${appState.kidPoints}`;
+            } else {
+                header.className = 'px-4 pt-4 pb-3 bg-white border-b border-slate-100 flex items-center justify-between z-20 transition-colors gap-2';
+                header.querySelector('h1').className = 'font-extrabold text-base text-slate-800 leading-tight';
+                brandIcon.className = 'w-9 h-9 rounded-2xl bg-emerald-500 text-white flex items-center justify-center shadow-md shadow-emerald-200';
+                profileLabel.className = 'text-[11px] font-medium text-slate-500 truncate max-w-[125px]';
+                const activeNames = appState.selectedAllergens.map(id => ALLERGENS_DICT.find(a => a.id === id)?.name).filter(Boolean);
+                profileLabel.textContent = `${appState.childName} • ${activeNames.length ? activeNames.join(', ') : 'ללא אלרגיות'}`;
+            }
+
+            renderNavigation(mode);
+            renderMainView(mode);
+            lucide.createIcons();
+        }
+
+        function renderNavigation(mode) {
+            const nav = document.getElementById('bottom-nav');
+            if (mode === 'admin') {
+                nav.className = 'absolute bottom-0 inset-x-0 bg-slate-900 border-t border-slate-800 px-3 py-2.5 flex justify-around items-center z-20';
+                const pendingCount = appState.pendingReports.length;
+                nav.innerHTML = `
+                    <button onclick="switchTab('admin_products')" class="flex-1 flex flex-col items-center py-1 rounded-xl transition ${appState.activeTab === 'admin_products' ? 'text-amber-400 font-bold' : 'text-slate-400'}">
+                        <i data-lucide="database" class="w-5 h-5 mb-0.5"></i>
+                        <span class="text-[11px]">מאגר מוצרים (${MOCK_PRODUCTS.length})</span>
+                    </button>
+                    <button onclick="switchTab('admin_reports')" class="flex-1 flex flex-col items-center py-1 rounded-xl relative transition ${appState.activeTab === 'admin_reports' ? 'text-amber-400 font-bold' : 'text-slate-400'}">
+                        ${pendingCount > 0 ? `<span class="absolute top-0.5 right-7 px-1.5 py-0.2 bg-rose-500 text-white text-[9px] font-bold rounded-full">${pendingCount}</span>` : ''}
+                        <i data-lucide="check-square" class="w-5 h-5 mb-0.5"></i>
+                        <span class="text-[11px]">אימות דיווחים</span>
+                    </button>
+                    <button onclick="switchTab('admin_stats')" class="flex-1 flex flex-col items-center py-1 rounded-xl transition ${appState.activeTab === 'admin_stats' ? 'text-amber-400 font-bold' : 'text-slate-400'}">
+                        <i data-lucide="bar-chart-3" class="w-5 h-5 mb-0.5"></i>
+                        <span class="text-[11px]">סטטיסטיקות</span>
+                    </button>
+                `;
+                return;
+            }
+
+            nav.className = 'absolute bottom-0 inset-x-0 bg-white/95 backdrop-blur-md border-t border-slate-100 px-4 py-2.5 flex justify-around items-center z-20';
+            if (mode === 'kid') {
+                nav.innerHTML = `
+                    <button onclick="switchTab('scanner')" class="flex-1 flex flex-col items-center py-1.5 rounded-2xl transition ${appState.activeTab === 'scanner' ? 'text-sky-600 bg-sky-50 font-bold' : 'text-slate-400'}">
+                        <i data-lucide="scan-barcode" class="w-6 h-6 mb-0.5"></i>
+                        <span class="text-xs">סורק מוצרים</span>
+                    </button>
+                    <button onclick="switchTab('fridge')" class="flex-1 flex flex-col items-center py-1.5 rounded-2xl transition ${appState.activeTab === 'fridge' ? 'text-emerald-600 bg-emerald-50 font-bold' : 'text-slate-400'}">
+                        <i data-lucide="sparkles" class="w-6 h-6 mb-0.5"></i>
+                        <span class="text-xs">המקרר הבטוח (${appState.safeFridge.length})</span>
+                    </button>
+                `;
+            } else {
+                const unreadCount = appState.parentNotifications.filter(n => !n.read).length;
+                nav.innerHTML = `
+                    <button onclick="switchTab('scanner')" class="flex-1 flex flex-col items-center py-1 rounded-xl transition ${appState.activeTab === 'scanner' ? 'text-emerald-600 font-bold' : 'text-slate-400'}">
+                        <i data-lucide="scan-line" class="w-5 h-5 mb-0.5"></i>
+                        <span class="text-[11px]">סורק ו-OCR</span>
+                    </button>
+                    <button onclick="switchTab('profile')" class="flex-1 flex flex-col items-center py-1 rounded-xl transition ${appState.activeTab === 'profile' ? 'text-emerald-600 font-bold' : 'text-slate-400'}">
+                        <i data-lucide="sliders-horizontal" class="w-5 h-5 mb-0.5"></i>
+                        <span class="text-[11px]">הגדרת אלרגיות</span>
+                    </button>
+                    <button onclick="switchTab('history')" class="flex-1 flex flex-col items-center py-1 rounded-xl relative transition ${appState.activeTab === 'history' ? 'text-emerald-600 font-bold' : 'text-slate-400'}">
+                        ${unreadCount > 0 ? `<span class="absolute top-0.5 right-6 w-2 h-2 bg-rose-500 rounded-full"></span>` : ''}
+                        <i data-lucide="bell" class="w-5 h-5 mb-0.5"></i>
+                        <span class="text-[11px]">התראות והיסטוריה</span>
+                    </button>
+                `;
+            }
+        }
+
+        function renderMainView(mode) {
+            const main = document.getElementById('main-content');
+            const isKid = mode === 'kid';
+
+            // ==========================================
+            // מסכי מצב ניהול (ADMIN VIEWS)
+            // ==========================================
+            if (mode === 'admin') {
+                // א. ניהול מאגר מוצרים והוספת מוצר חדש
+                if (appState.activeTab === 'admin_products') {
+                    main.innerHTML = `
+                        <div class="space-y-5">
+                            <!-- טופס הוספת מוצר חדש למאגר -->
+                            <form onsubmit="addNewProductFromAdmin(event)" class="bg-slate-900 text-white rounded-2xl p-4 shadow-lg space-y-3">
+                                <div class="flex items-center justify-between border-b border-slate-800 pb-2">
+                                    <h3 class="font-bold text-sm text-amber-400 flex items-center gap-1.5">
+                                        <i data-lucide="plus-circle" class="w-4 h-4"></i> הוספת מוצר חדש למאגר
+                                    </h3>
+                                    <span class="text-[10px] text-slate-400">סנכרון מיידי לסורק</span>
+                                </div>
+
+                                <div class="grid grid-cols-4 gap-2">
+                                    <div class="col-span-3">
+                                        <input id="admin-prod-name" type="text" required placeholder="שם המוצר (לדוגמה: שוקולד פרה)" class="w-full bg-slate-800 border border-slate-700 rounded-xl px-3 py-2 text-xs text-white placeholder-slate-400 focus:outline-none focus:border-amber-400">
+                                    </div>
+                                    <div>
+                                        <select id="admin-prod-emoji" class="w-full bg-slate-800 border border-slate-700 rounded-xl px-2 py-2 text-sm text-center focus:outline-none">
+                                            <option value="🍫">🍫</option>
+                                            <option value="🍪">🍪</option>
+                                            <option value="🥨">🥨</option>
+                                            <option value="🥛">🥛</option>
+                                            <option value="🥜">🥜</option>
+                                            <option value="🍦">🍦</option>
+                                            <option value="📦">📦</option>
+                                        </select>
+                                    </div>
+                                </div>
+
+                                <div class="grid grid-cols-2 gap-2">
+                                    <input id="admin-prod-brand" type="text" required placeholder="יצרן (לדוגמה: עלית)" class="w-full bg-slate-800 border border-slate-700 rounded-xl px-3 py-2 text-xs text-white placeholder-slate-400 focus:outline-none focus:border-amber-400">
+                                    <input id="admin-prod-barcode" type="text" placeholder="ברקוד (אופציונלי)" class="w-full bg-slate-800 border border-slate-700 rounded-xl px-3 py-2 text-xs text-white placeholder-slate-400 focus:outline-none focus:border-amber-400">
+                                </div>
+
+                                <textarea id="admin-prod-ingredients" rows="2" placeholder="רשימת רכיבים כפי שמופיעה על האריזה..." class="w-full bg-slate-800 border border-slate-700 rounded-xl px-3 py-2 text-xs text-white placeholder-slate-400 focus:outline-none focus:border-amber-400"></textarea>
+
+                                <!-- בחירת אלרגנים שמכיל -->
+                                <div>
+                                    <label class="block text-[11px] font-bold text-rose-400 mb-1.5">מכיל אלרגנים (סכנה):</label>
+                                    <div class="flex flex-wrap gap-1.5">
+                                        ${ALLERGENS_DICT.map(a => `
+                                            <label class="cursor-pointer">
+                                                <input type="checkbox" name="admin-contains" value="${a.id}" class="peer hidden">
+                                                <span class="inline-block px-2.5 py-1 rounded-lg bg-slate-800 border border-slate-700 text-[11px] text-slate-300 peer-checked:bg-rose-600 peer-checked:border-rose-500 peer-checked:text-white transition">
+                                                    ${a.icon} ${a.name}
+                                                </span>
+                                            </label>
+                                        `).join('')}
+                                    </div>
+                                </div>
+
+                                <!-- בחירת אלרגנים שעלול להכיל -->
+                                <div>
+                                    <label class="block text-[11px] font-bold text-amber-400 mb-1.5">עלול להכיל עקבות:</label>
+                                    <div class="flex flex-wrap gap-1.5">
+                                        ${ALLERGENS_DICT.map(a => `
+                                            <label class="cursor-pointer">
+                                                <input type="checkbox" name="admin-may" value="${a.id}" class="peer hidden">
+                                                <span class="inline-block px-2.5 py-1 rounded-lg bg-slate-800 border border-slate-700 text-[11px] text-slate-300 peer-checked:bg-amber-500 peer-checked:border-amber-400 peer-checked:text-slate-950 peer-checked:font-bold transition">
+                                                    ${a.icon} ${a.name}
+                                                </span>
+                                            </label>
+                                        `).join('')}
+                                    </div>
+                                </div>
+
+                                <button type="submit" class="w-full py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-extrabold text-xs transition shadow-md">
+                                    שמור ופרסם מוצר במאגר
+                                </button>
+                            </form>
+
+                            <!-- רשימת מוצרים קיימים במאגר -->
+                            <div>
+                                <h3 class="text-xs font-bold text-slate-600 mb-2">מוצרים פעילים במאגר (${MOCK_PRODUCTS.length}):</h3>
+                                <div class="space-y-2">
+                                    ${MOCK_PRODUCTS.map(prod => `
+                                        <div class="p-3 rounded-2xl bg-slate-50 border border-slate-200 flex items-center justify-between gap-2">
+                                            <div class="flex items-center gap-2.5 min-w-0">
+                                                <span class="text-2xl shrink-0">${prod.emoji}</span>
+                                                <div class="truncate">
+                                                    <div class="font-bold text-xs text-slate-800 truncate">${prod.name}</div>
+                                                    <div class="text-[10px] text-slate-500">${prod.brand} • ${prod.barcode}</div>
+                                                    <div class="flex flex-wrap gap-1 mt-1">
+                                                        ${prod.contains.map(id => {
+                                                            const al = ALLERGENS_DICT.find(x => x.id === id);
+                                                            return al ? `<span class="px-1.5 py-0.2 bg-rose-100 text-rose-700 rounded text-[9px] font-bold">מכיל ${al.name}</span>` : '';
+                                                        }).join('')}
+                                                        ${prod.mayContain.map(id => {
+                                                            const al = ALLERGENS_DICT.find(x => x.id === id);
+                                                            return al ? `<span class="px-1.5 py-0.2 bg-amber-100 text-amber-800 rounded text-[9px] font-bold">עקבות ${al.name}</span>` : '';
+                                                        }).join('')}
+                                                        ${prod.contains.length === 0 && prod.mayContain.length === 0 ? `<span class="px-1.5 py-0.2 bg-emerald-100 text-emerald-700 rounded text-[9px] font-bold">נקי מאלרגנים</span>` : ''}
+                                                    </div>
+                                                </div>
+                                            </div>
+                                            <button onclick="deleteProductFromAdmin('${prod.barcode}')" title="מחק מוצר" class="p-2 rounded-xl text-slate-400 hover:text-rose-600 hover:bg-rose-50 transition shrink-0">
+                                                <i data-lucide="trash-2" class="w-4 h-4"></i>
+                                            </button>
+                                        </div>
+                                    `).join('')}
+                                </div>
+                            </div>
+                        </div>
+                    `;
+                }
+
+                // ב. אימות דיווחי קהילה (Crowdsourcing Queue)
+                else if (appState.activeTab === 'admin_reports') {
+                    main.innerHTML = `
+                        <div class="space-y-4">
+                            <div class="bg-amber-50 border border-amber-200 rounded-2xl p-3.5">
+                                <h2 class="font-bold text-sm text-amber-950 flex items-center gap-1.5">
+                                    <i data-lucide="users" class="w-4 h-4 text-amber-600"></i>
+                                    בקרת איכות ודיווחי הורים (${appState.pendingReports.length})
+                                </h2>
+                                <p class="text-xs text-amber-800 mt-1">אמת רכיבים מתמונות שהעלו הורים לפני הכנסת המוצר למאגר הכללי.</p>
+                            </div>
+
+                            ${appState.pendingReports.length === 0 ? `
+                                <div class="text-center py-12 bg-slate-50 rounded-3xl border border-dashed border-slate-200">
+                                    <div class="text-4xl mb-2">✨</div>
+                                    <div class="font-bold text-sm text-slate-700">אין דיווחים הממתינים לאימות</div>
+                                    <p class="text-xs text-slate-500 mt-1">כל דיווחי הקהילה טופלו בהצלחה!</p>
+                                </div>
+                            ` : `
+                                <div class="space-y-3">
+                                    ${appState.pendingReports.map(rep => `
+                                        <div class="bg-white border-2 border-slate-200 rounded-2xl p-4 shadow-sm space-y-3">
+                                            <div class="flex items-start justify-between">
+                                                <div class="flex items-center gap-2.5">
+                                                    <span class="text-3xl bg-slate-100 w-11 h-11 rounded-xl flex items-center justify-center">${rep.emoji}</span>
+                                                    <div>
+                                                        <h4 class="font-bold text-sm text-slate-800">${rep.name}</h4>
+                                                        <p class="text-[11px] text-slate-500">${rep.brand} • ברקוד: ${rep.barcode}</p>
+                                                    </div>
+                                                </div>
+                                                <span class="text-[10px] bg-slate-100 text-slate-600 px-2 py-1 rounded-full">${rep.submittedAt}</span>
+                                            </div>
+
+                                            <div class="bg-slate-50 p-2.5 rounded-xl text-xs text-slate-700 border border-slate-100">
+                                                <strong class="block text-[11px] text-slate-900 mb-0.5">טקסט שזוהה ב-OCR מהאריזה:</strong>
+                                                "${rep.ingredients}"
+                                            </div>
+
+                                            <div class="flex items-center justify-between text-[11px] text-slate-500">
+                                                <span>דווח ע״י: <strong>${rep.reportedBy}</strong></span>
+                                            </div>
+
+                                            <div class="grid grid-cols-2 gap-2 pt-1">
+                                                <button onclick="approveCommunityReport(${rep.id})" class="py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs flex items-center justify-center gap-1 transition">
+                                                    <i data-lucide="check" class="w-4 h-4"></i> אשר והוסף למאגר
+                                                </button>
+                                                <button onclick="rejectCommunityReport(${rep.id})" class="py-2.5 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-700 font-bold text-xs flex items-center justify-center gap-1 transition">
+                                                    <i data-lucide="x" class="w-4 h-4"></i> דחה דיווח
+                                                </button>
+                                            </div>
+                                        </div>
+                                    `).join('')}
+                                </div>
+                            `}
+                        </div>
+                    `;
+                }
+
+                // ג. סטטיסטיקות ונתוני מערכת
+                else if (appState.activeTab === 'admin_stats') {
+                    main.innerHTML = `
+                        <div class="space-y-4">
+                            <h2 class="font-bold text-base text-slate-800 flex items-center gap-2">
+                                <i data-lucide="activity" class="w-5 h-5 text-amber-500"></i>
+                                מדדי שימוש ובטיחות במערכת
+                            </h2>
+
+                            <div class="grid grid-cols-2 gap-3">
+                                <div class="bg-slate-900 text-white p-4 rounded-2xl">
+                                    <div class="text-xs text-slate-400">מוצרים מאומתים</div>
+                                    <div class="text-2xl font-extrabold text-amber-400 mt-1">${MOCK_PRODUCTS.length}</div>
+                                    <div class="text-[10px] text-emerald-400 mt-1">+2 נוספו השבוע</div>
+                                </div>
+                                <div class="bg-slate-900 text-white p-4 rounded-2xl">
+                                    <div class="text-xs text-slate-400">סריקות שבוצעו</div>
+                                    <div class="text-2xl font-extrabold text-sky-400 mt-1">${appState.scanHistory.length + 148}</div>
+                                    <div class="text-[10px] text-slate-400 mt-1">98.4% דיוק זיהוי</div>
+                                </div>
+                                <div class="bg-rose-50 border border-rose-200 p-4 rounded-2xl">
+                                    <div class="text-xs text-rose-700 font-medium">התראות סכנה שנמנעו</div>
+                                    <div class="text-2xl font-extrabold text-rose-600 mt-1">34</div>
+                                    <div class="text-[10px] text-rose-500 mt-1">חשיפה לאלרגן נמנעה</div>
+                                </div>
+                                <div class="bg-emerald-50 border border-emerald-200 p-4 rounded-2xl">
+                                    <div class="text-xs text-emerald-700 font-medium">ממתינים לאימות</div>
+                                    <div class="text-2xl font-extrabold text-emerald-600 mt-1">${appState.pendingReports.length}</div>
+                                    <div class="text-[10px] text-emerald-600 mt-1">זמן תגובה ממוצע: 18 דק׳</div>
+                                </div>
+                            </div>
+
+                            <div class="bg-slate-50 border border-slate-200 rounded-2xl p-4 space-y-3">
+                                <h3 class="text-xs font-bold text-slate-700">התפלגות אלרגיות פעילות בקרב ילדים רשומים:</h3>
+                                ${[
+                                    { label: 'בוטנים 🥜', pct: 42, color: 'bg-rose-500' },
+                                    { label: 'חלב 🥛', pct: 31, color: 'bg-amber-500' },
+                                    { label: 'אגוזים 🌰', pct: 18, color: 'bg-indigo-500' },
+                                    { label: 'גלוטן ושומשום 🌾', pct: 9, color: 'bg-emerald-500' }
+                                ].map(stat => `
+                                    <div>
+                                        <div class="flex justify-between text-xs font-medium text-slate-700 mb-1">
+                                            <span>${stat.label}</span>
+                                            <span>${stat.pct}%</span>
+                                        </div>
+                                        <div class="w-full h-2 bg-slate-200 rounded-full overflow-hidden">
+                                            <div class="${stat.color} h-full rounded-full" style="width: ${stat.pct}%"></div>
+                                        </div>
+                                    </div>
+                                `).join('')}
+                            </div>
+                        </div>
+                    `;
+                }
+                return;
+            }
+
+            // 1. מסך סורק (משותף עם התאמות למצב ילד / הורה)
+            if (appState.activeTab === 'scanner') {
+                main.innerHTML = `
+                    <div class="space-y-5">
+                        <!-- סימולציית עינית מצלמה / סורק -->
+                        <div class="relative rounded-3xl overflow-hidden bg-slate-900 aspect-[16/11] flex flex-col items-center justify-center p-4 shadow-inner border-4 ${isKid ? 'border-sky-300' : 'border-slate-800'}">
+                            <!-- רקע מצלמה מדומה -->
+                            <div class="absolute inset-0 opacity-20 bg-[radial-gradient(#ffffff_1px,transparent_1px)] [background-size:16px_16px]"></div>
+                            
+                            <!-- מסגרת כוונת ברקוד -->
+                            <div class="relative w-56 h-32 border-2 border-white/60 rounded-2xl flex items-center justify-center">
+                                <div class="absolute -top-1 -left-1 w-5 h-5 border-t-4 border-l-4 border-emerald-400 rounded-tl-lg"></div>
+                                <div class="absolute -top-1 -right-1 w-5 h-5 border-t-4 border-r-4 border-emerald-400 rounded-tr-lg"></div>
+                                <div class="absolute -bottom-1 -left-1 w-5 h-5 border-b-4 border-l-4 border-emerald-400 rounded-bl-lg"></div>
+                                <div class="absolute -bottom-1 -right-1 w-5 h-5 border-b-4 border-r-4 border-emerald-400 rounded-br-lg"></div>
+                                
+                                <!-- קרן לייזר נעה -->
+                                <div class="scanner-laser absolute inset-x-2 h-0.5 bg-rose-500 shadow-[0_0_12px_#f43f5e]"></div>
+                                <i data-lucide="barcode" class="w-20 h-20 text-white/30"></i>
+                            </div>
+                            <p class="text-white/90 text-xs font-medium mt-3 z-10">
+                                ${isKid ? 'בחר מוצר למטה כדי לבדוק אם מותר לך!' : 'בחר מוצר לסימולציית סריקת ברקוד מיידית'}
+                            </p>
+                        </div>
+
+                        <!-- מדף מוצרים לבדיקה מהירה (סימולציית סופרמרקט) -->
+                        <div>
+                            <h3 class="text-sm font-bold text-slate-700 mb-2.5 flex items-center gap-1.5">
+                                <i data-lucide="shopping-basket" class="w-4 h-4 text-emerald-600"></i>
+                                ${isKid ? 'מוצרים על המדף (לחץ לסריקה):' : 'סימולציית סריקת מוצרים מהמאגר:'}
+                            </h3>
+                            <div class="grid grid-cols-1 gap-2.5">
+                                ${MOCK_PRODUCTS.map(prod => `
+                                    <button onclick="triggerProductScan('${prod.barcode}')" class="flex items-center justify-between p-3 rounded-2xl bg-slate-50 hover:bg-slate-100 border border-slate-200/80 transition active:scale-[0.98] text-right">
+                                        <div class="flex items-center gap-3">
+                                            <span class="text-3xl bg-white w-12 h-12 rounded-xl flex items-center justify-center shadow-sm border border-slate-100">${prod.emoji}</span>
+                                            <div>
+                                                <div class="font-bold text-slate-800 text-sm">${prod.name}</div>
+                                                <div class="text-xs text-slate-500">${prod.brand}</div>
+                                            </div>
+                                        </div>
+                                        <span class="px-3 py-1.5 rounded-xl bg-white border border-slate-200 text-xs font-bold text-slate-700 shadow-sm flex items-center gap-1">
+                                            <i data-lucide="scan" class="w-3.5 h-3.5 text-emerald-600"></i> סרוק
+                                        </span>
+                                    </button>
+                                `).join('')}
+
+                                <!-- כפתור דימוי מוצר לא מוכר -->
+                                <button onclick="triggerProductScan('999888777')" class="flex items-center justify-between p-3 rounded-2xl bg-amber-50/60 hover:bg-amber-50 border border-amber-200/80 transition active:scale-[0.98] text-right">
+                                    <div class="flex items-center gap-3">
+                                        <span class="text-2xl bg-white w-12 h-12 rounded-xl flex items-center justify-center shadow-sm border border-amber-100">❓</span>
+                                        <div>
+                                            <div class="font-bold text-amber-900 text-sm">חטיף מיובא חדש (לא במאגר)</div>
+                                            <div class="text-xs text-amber-700">בדיקת תרחיש "מוצר לא מוכר"</div>
+                                        </div>
+                                    </div>
+                                    <span class="px-3 py-1.5 rounded-xl bg-white border border-amber-200 text-xs font-bold text-amber-800 shadow-sm">
+                                        סרוק
+                                    </span>
+                                </button>
+                            </div>
+                        </div>
+
+                        <!-- מנוע סריקת טקסט חכם OCR (זמין במצב הורה) -->
+                        ${!isKid ? `
+                            <div class="bg-indigo-50/70 border border-indigo-100 rounded-2xl p-4">
+                                <h4 class="text-sm font-bold text-indigo-950 mb-1 flex items-center gap-1.5">
+                                    <i data-lucide="camera" class="w-4 h-4 text-indigo-600"></i>
+                                    סורק רכיבים חכם (OCR / צילום תווית)
+                                </h4>
+                                <p class="text-xs text-indigo-700 mb-2.5">הדבק או הקלד רשימת רכיבים מאריזה (כולל שמות נרדפים כמו קזאין או אלבומין):</p>
+                                <textarea id="ocr-input" rows="2" class="w-full rounded-xl border border-indigo-200 p-2.5 text-xs bg-white focus:outline-none focus:ring-2 focus:ring-indigo-400" placeholder="לדוגמה: סוכר, חמאת קקאו, אבקת חלב, קזאין, עלול להכיל עקבות של אגוזי לוז..."></textarea>
+                                <button onclick="analyzeIngredientText(document.getElementById('ocr-input').value)" class="mt-2 w-full py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold transition shadow-sm">
+                                    נתח רכיבים עכשיו
+                                </button>
+                            </div>
+                        ` : ''}
+                    </div>
+                `;
+            }
+
+            // 2. מסך הגדרת אלרגיות (מצב הורה)
+            else if (appState.activeTab === 'profile' && !isKid) {
+                main.innerHTML = `
+                    <div class="space-y-5">
+                        <div class="bg-emerald-50 border border-emerald-200 rounded-2xl p-4 flex items-center gap-3">
+                            <div class="w-12 h-12 rounded-2xl bg-emerald-500 text-white flex items-center justify-center font-extrabold text-xl shadow-sm">
+                                ${appState.childName[0]}
+                            </div>
+                            <div>
+                                <h2 class="font-bold text-slate-800">פרופיל רגישויות: ${appState.childName}</h2>
+                                <p class="text-xs text-slate-600">בחר את האלרגנים שיופעלו עבורם התראות סכנה</p>
+                            </div>
+                        </div>
+
+                        <div>
+                            <label class="block text-xs font-bold text-slate-500 mb-2.5">בחר אלרגנים פעילים:</label>
+                            <div class="grid grid-cols-2 gap-2.5">
+                                ${ALLERGENS_DICT.map(allergen => {
+                                    const isSelected = appState.selectedAllergens.includes(allergen.id);
+                                    return `
+                                        <button onclick="toggleAllergen('${allergen.id}')" class="p-3 rounded-2xl border-2 flex items-center gap-2.5 transition text-right ${isSelected ? 'border-rose-500 bg-rose-50/70 text-rose-900 shadow-sm' : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'}">
+                                            <span class="text-2xl">${allergen.icon}</span>
+                                            <div class="flex-1">
+                                                <div class="font-bold text-sm">${allergen.name}</div>
+                                                <div class="text-[10px] ${isSelected ? 'text-rose-600 font-semibold' : 'text-slate-400'}">
+                                                    ${isSelected ? 'חסום ומותרה' : 'מותר'}
+                                                </div>
+                                            </div>
+                                        </button>
+                                    `;
+                                }).join('')}
+                            </div>
+                        </div>
+
+                        <!-- הגדרת רגישות "עלול להכיל" -->
+                        <div class="bg-slate-50 border border-slate-200 rounded-2xl p-4 flex items-center justify-between gap-3">
+                            <div>
+                                <div class="font-bold text-sm text-slate-800">התראה על "עלול להכיל עקבות"</div>
+                                <p class="text-xs text-slate-500 mt-0.5">מומלץ לאלרגיות מסכנות חיים (אנפילקסיס). יציג מסך צהוב לילד.</p>
+                            </div>
+                            <button onclick="toggleMayContain()" class="w-12 h-7 rounded-full transition-colors p-1 shrink-0 ${appState.alertOnMayContain ? 'bg-amber-500' : 'bg-slate-300'}">
+                                <div class="w-5 h-5 rounded-full bg-white shadow transform transition-transform ${appState.alertOnMayContain ? '-translate-x-5' : 'translate-x-0'}"></div>
+                            </button>
+                        </div>
+                    </div>
+                `;
+            }
+
+            // 3. מסך המקרר הבטוח שלי (גיימיפיקציה לילד)
+            else if (appState.activeTab === 'fridge' && isKid) {
+                main.innerHTML = `
+                    <div class="space-y-5">
+                        <div class="bg-gradient-to-l from-sky-500 to-indigo-500 rounded-3xl p-5 text-white shadow-lg">
+                            <div class="flex items-center justify-between mb-2">
+                                <span class="text-xs font-bold bg-white/20 px-3 py-1 rounded-full">דרגה: סורק אלוף 🏆</span>
+                                <span class="text-2xl font-extrabold">${appState.kidPoints} נק׳</span>
+                            </div>
+                            <h2 class="text-xl font-extrabold">המקרר הבטוח של ${appState.childName}</h2>
+                            <p class="text-xs text-white/90 mt-1">כל מוצר ירוק שתסרוק יישמר כאן באוסף האישי שלך!</p>
+                        </div>
+
+                        <div class="grid grid-cols-2 gap-3">
+                            ${appState.safeFridge.map(item => `
+                                <div class="bg-emerald-50/60 border-2 border-emerald-200 rounded-2xl p-3.5 text-center relative">
+                                    <span class="absolute top-2 left-2 text-emerald-600"><i data-lucide="check-circle-2" class="w-4 h-4"></i></span>
+                                    <div class="text-4xl mb-2">${item.emoji}</div>
+                                    <div class="font-bold text-xs text-slate-800 line-clamp-2">${item.name}</div>
+                                    <div class="text-[10px] text-emerald-700 font-semibold mt-1">${item.brand}</div>
+                                </div>
+                            `).join('')}
+                        </div>
+                    </div>
+                `;
+            }
+
+            // 4. מסך התראות והיסטוריה (מצב הורה)
+            else if (appState.activeTab === 'history' && !isKid) {
+                // סימון התראות כנקראו
+                appState.parentNotifications.forEach(n => n.read = true);
+                main.innerHTML = `
+                    <div class="space-y-5">
+                        <div>
+                            <h3 class="text-sm font-bold text-slate-800 mb-2.5 flex items-center gap-1.5">
+                                <i data-lucide="bell-ring" class="w-4 h-4 text-rose-500"></i>
+                                עדכונים בזמן אמת מהילד
+                            </h3>
+                            <div class="space-y-2">
+                                ${appState.parentNotifications.map(notif => `
+                                    <div class="p-3.5 rounded-2xl bg-rose-50/70 border border-rose-200 text-xs text-rose-950 flex items-start justify-between gap-2">
+                                        <span class="font-medium leading-relaxed">${notif.text}</span>
+                                        <span class="text-[10px] text-rose-500 shrink-0">${notif.time}</span>
+                                    </div>
+                                `).join('')}
+                            </div>
+                        </div>
+
+                        <div>
+                            <h3 class="text-sm font-bold text-slate-800 mb-2.5 flex items-center gap-1.5">
+                                <i data-lucide="history" class="w-4 h-4 text-slate-500"></i>
+                                היסטוריית סריקות אחרונות
+                            </h3>
+                            <div class="space-y-2">
+                                ${appState.scanHistory.map(entry => {
+                                    const badge = {
+                                        safe: 'bg-emerald-100 text-emerald-700',
+                                        danger: 'bg-rose-100 text-rose-700',
+                                        warning: 'bg-amber-100 text-amber-800'
+                                    }[entry.status];
+                                    const label = { safe: 'בטוח', danger: 'סכנה', warning: 'בדיקה' }[entry.status];
+                                    return `
+                                        <div class="p-3 rounded-2xl bg-slate-50 border border-slate-200/70 flex items-center justify-between">
+                                            <div class="flex items-center gap-2.5">
+                                                <span class="text-2xl">${entry.product.emoji}</span>
+                                                <div>
+                                                    <div class="font-bold text-xs text-slate-800">${entry.product.name}</div>
+                                                    <div class="text-[10px] text-slate-500">נסרק ע״י ${entry.by} • ${entry.time}</div>
+                                                </div>
+                                            </div>
+                                            <span class="px-2.5 py-1 rounded-full text-[11px] font-bold ${badge}">${label}</span>
+                                        </div>
+                                    `;
+                                }).join('')}
+                            </div>
+                        </div>
+                    </div>
+                `;
+            }
+        }
+
+        // אתחול ראשוני בטעינת הדף
+        window.onload = function() {
+            renderApp();
+        };
+    </script>
+</body>
+</html>
